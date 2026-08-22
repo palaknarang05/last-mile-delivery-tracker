@@ -22,7 +22,7 @@ JWT role-based auth (customer / agent / admin), Nodemailer for email.
 ### Backend
 ```bash
 cd backend
-cp .env.example .env      # fill in MONGO_URI, JWT_SECRET, SMTP_* (optional)
+cp .env.example .env      
 npm install
 npm run seed               # creates admin user, 2 sample zones, B2B/B2C rate cards
 npm run dev                # starts on http://localhost:5000
