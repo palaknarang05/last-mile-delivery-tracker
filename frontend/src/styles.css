@@ -1,0 +1,42 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+  background: #f5f6f8;
+  color: #1a1a1a;
+}
+.container { max-width: 960px; margin: 0 auto; padding: 24px; }
+.navbar {
+  display: flex; justify-content: space-between; align-items: center;
+  background: #14213d; color: white; padding: 14px 24px;
+}
+.navbar a { color: white; text-decoration: none; margin-right: 16px; }
+.card {
+  background: white; border-radius: 8px; padding: 20px; margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+input, select, button, textarea {
+  padding: 8px 10px; border-radius: 6px; border: 1px solid #ccc; font-size: 14px;
+}
+button {
+  background: #14213d; color: white; border: none; cursor: pointer; padding: 9px 16px;
+}
+button:hover { background: #1f3a63; }
+button.secondary { background: #eee; color: #111; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; font-size: 14px; }
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; color: white;
+}
+.badge.Created { background: #888; }
+.badge.PickedUp, .badge.Picked-Up { background: #2b7de9; }
+.badge.InTransit { background: #d99b00; }
+.badge.OutforDelivery { background: #a259ff; }
+.badge.Delivered { background: #1eae4f; }
+.badge.Failed { background: #d33; }
+.badge.Rescheduled { background: #e08c00; }
+.error { color: #c00; font-size: 13px; }
+.timeline { border-left: 2px solid #ddd; padding-left: 16px; margin-top: 8px; }
+.timeline-item { margin-bottom: 12px; }
