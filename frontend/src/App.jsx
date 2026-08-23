@@ -26,19 +26,20 @@ function Navbar() {
   const { user, logout } = useAuth();
   return (
     <div className="navbar">
-      <div>
-        <Link to="/"><b>Delivery Tracker</b></Link>
-      </div>
-      <div>
+      <Link to="/" className="brand">
+        <span className="brand-mark">R</span>
+        Routeframe
+      </Link>
+      <div className="nav-right">
         {user ? (
           <>
-            <span style={{ marginRight: 16 }}>{user.name} ({user.role})</span>
-            <button className="secondary" onClick={logout}>Logout</button>
+            <span className="nav-user"><b>{user.name}</b> <span className="role-pill">{user.role}</span></span>
+            <button className="secondary" onClick={logout}>Log out</button>
           </>
         ) : (
           <>
-            <Link to="/login">Login</Link>
-            <Link to="/register">Register</Link>
+            <Link className="link" to="/login">Log in</Link>
+            <Link className="link" to="/register">Register</Link>
           </>
         )}
       </div>

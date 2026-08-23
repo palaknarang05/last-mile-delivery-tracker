@@ -1,27 +1,35 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
+import { useToast } from '../Toast.jsx';
 
 const emptyAddr = { line1: '', city: '', pincode: '' };
+const emptyForm = {
+  pickupAddress: { ...emptyAddr },
+  dropAddress: { ...emptyAddr },
+  length: '', breadth: '', height: '', actualWeight: '',
+  orderType: 'B2C', paymentType: 'Prepaid',
+};
 
 function StatusBadge({ status }) {
   return <span className={`badge ${status.replace(/\s/g, '')}`}>{status}</span>;
 }
 
+function OrdersSkeleton() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {[1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 40 }} />)}
+    </div>
+  );
+}
+
 export default function CustomerDashboard() {
-  const [orders, setOrders] = useState([]);
-  const [form, setForm] = useState({
-    pickupAddress: { ...emptyAddr },
-    dropAddress: { ...emptyAddr },
-    length: '',
-    breadth: '',
-    height: '',
-    actualWeight: '',
-    orderType: 'B2C',
-    paymentType: 'Prepaid',
-  });
+  const toast = useToast();
+  const [orders, setOrders] = useState(null);
+  const [form, setForm] = useState(emptyForm);
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');
+  const [quoting, setQuoting] = useState(false);
   const [placing, setPlacing] = useState(false);
 
   function loadOrders() {
@@ -40,11 +48,14 @@ export default function CustomerDashboard() {
 
   async function getQuote() {
     setError('');
+    setQuoting(true);
     try {
       const { data } = await api.post('/orders/quote', form);
       setQuote(data);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not calculate charge');
+    } finally {
+      setQuoting(false);
     }
   }
 
@@ -52,18 +63,10 @@ export default function CustomerDashboard() {
     setPlacing(true);
     setError('');
     try {
-      await api.post('/orders', form);
+      const { data } = await api.post('/orders', form);
+      toast(`Order ${data.orderNumber} placed`, 'success');
       setQuote(null);
-      setForm({
-        pickupAddress: { ...emptyAddr },
-        dropAddress: { ...emptyAddr },
-        length: '',
-        breadth: '',
-        height: '',
-        actualWeight: '',
-        orderType: 'B2C',
-        paymentType: 'Prepaid',
-      });
+      setForm(emptyForm);
       loadOrders();
     } catch (err) {
       setError(err.response?.data?.message || 'Could not place order');
@@ -75,20 +78,28 @@ export default function CustomerDashboard() {
   return (
     <div>
       <div className="card">
-        <h2>New Order</h2>
-        <h4>Pickup Address</h4>
+        <div className="card-header">
+          <div>
+            <h4>New shipment</h4>
+            <h2>Book a delivery</h2>
+          </div>
+        </div>
+
+        <h4 style={{ marginTop: 8 }}>Pickup address</h4>
         <div className="form-grid">
           <label>Address line<input value={form.pickupAddress.line1} onChange={(e) => updateAddr('pickupAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.pickupAddress.city} onChange={(e) => updateAddr('pickupAddress', 'city', e.target.value)} /></label>
-          <label>Pincode<input value={form.pickupAddress.pincode} onChange={(e) => updateAddr('pickupAddress', 'pincode', e.target.value)} /></label>
+          <label>Pincode<input className="mono" value={form.pickupAddress.pincode} onChange={(e) => updateAddr('pickupAddress', 'pincode', e.target.value)} /></label>
         </div>
-        <h4>Drop Address</h4>
+
+        <h4 style={{ marginTop: 18 }}>Drop address</h4>
         <div className="form-grid">
           <label>Address line<input value={form.dropAddress.line1} onChange={(e) => updateAddr('dropAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.dropAddress.city} onChange={(e) => updateAddr('dropAddress', 'city', e.target.value)} /></label>
-          <label>Pincode<input value={form.dropAddress.pincode} onChange={(e) => updateAddr('dropAddress', 'pincode', e.target.value)} /></label>
+          <label>Pincode<input className="mono" value={form.dropAddress.pincode} onChange={(e) => updateAddr('dropAddress', 'pincode', e.target.value)} /></label>
         </div>
-        <h4>Package</h4>
+
+        <h4 style={{ marginTop: 18 }}>Package</h4>
         <div className="form-grid">
           <label>Length (cm)<input type="number" value={form.length} onChange={(e) => update('length', e.target.value)} /></label>
           <label>Breadth (cm)<input type="number" value={form.breadth} onChange={(e) => update('breadth', e.target.value)} /></label>
@@ -103,51 +114,64 @@ export default function CustomerDashboard() {
           <label>Payment type
             <select value={form.paymentType} onChange={(e) => update('paymentType', e.target.value)}>
               <option value="Prepaid">Prepaid</option>
-              <option value="COD">COD</option>
+              <option value="COD">Cash on delivery</option>
             </select>
           </label>
         </div>
 
-        {error && <p className="error">{error}</p>}
+        {error && <div className="error">{error}</div>}
 
-        <div style={{ marginTop: 12, display: 'flex', gap: 10 }}>
-          <button onClick={getQuote}>Calculate Charge</button>
+        <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
+          <button className="secondary" onClick={getQuote} disabled={quoting}>
+            {quoting ? 'Calculating…' : 'Calculate charge'}
+          </button>
           {quote && (
             <button onClick={confirmOrder} disabled={placing}>
-              {placing ? 'Placing...' : `Confirm & Place - ₹${quote.total}`}
+              {placing ? 'Placing…' : `Confirm & place order`}
             </button>
           )}
         </div>
 
         {quote && (
-          <div className="card" style={{ marginTop: 12, background: '#f0f4ff' }}>
-            <p>Pickup zone: <b>{quote.pickupZone}</b> &nbsp;|&nbsp; Drop zone: <b>{quote.dropZone}</b> ({quote.isIntraZone ? 'Intra-zone' : 'Inter-zone'})</p>
-            <p>Volumetric weight: {quote.volumetricWeight} kg | Chargeable weight: {quote.chargeableWeight} kg</p>
-            <p>Base charge: ₹{quote.baseCharge} + Weight charge: ₹{quote.weightCharge} (@ ₹{quote.ratePerKgApplied}/kg) + COD surcharge: ₹{quote.codSurcharge}</p>
-            <h3>Total: ₹{quote.total}</h3>
+          <div className="quote-box">
+            <div className="quote-row"><span>Route</span><span className="mono">{quote.pickupZone} → {quote.dropZone} · {quote.isIntraZone ? 'Intra-zone' : 'Inter-zone'}</span></div>
+            <div className="quote-row"><span>Volumetric weight</span><span className="mono">{quote.volumetricWeight} kg</span></div>
+            <div className="quote-row"><span>Chargeable weight</span><span className="mono">{quote.chargeableWeight} kg</span></div>
+            <div className="quote-row"><span>Base charge</span><span className="mono">₹{quote.baseCharge}</span></div>
+            <div className="quote-row"><span>Weight charge (@ ₹{quote.ratePerKgApplied}/kg)</span><span className="mono">₹{quote.weightCharge}</span></div>
+            {quote.codSurcharge > 0 && <div className="quote-row"><span>COD surcharge</span><span className="mono">₹{quote.codSurcharge}</span></div>}
+            <div className="quote-total"><span>Total</span><span className="amount">₹{quote.total}</span></div>
           </div>
         )}
       </div>
 
       <div className="card">
-        <h2>My Orders</h2>
-        <table>
-          <thead>
-            <tr><th>Order #</th><th>Route</th><th>Status</th><th>Total</th><th></th></tr>
-          </thead>
-          <tbody>
-            {orders.map((o) => (
-              <tr key={o._id}>
-                <td>{o.orderNumber}</td>
-                <td>{o.pickupAddress.city} → {o.dropAddress.city}</td>
-                <td><StatusBadge status={o.status} /></td>
-                <td>₹{o.charge.total}</td>
-                <td><Link to={`/orders/${o._id}`}>View</Link></td>
-              </tr>
-            ))}
-            {orders.length === 0 && <tr><td colSpan={5}>No orders yet</td></tr>}
-          </tbody>
-        </table>
+        <h4>Shipment history</h4>
+        <h2 style={{ marginBottom: 16 }}>My orders</h2>
+        {orders === null && <OrdersSkeleton />}
+        {orders && orders.length === 0 && (
+          <div className="empty-state">
+            <div className="icon">📦</div>
+            <div className="title">No orders yet</div>
+            <p>Book your first shipment above — pricing is calculated instantly.</p>
+          </div>
+        )}
+        {orders && orders.length > 0 && (
+          <table>
+            <thead><tr><th>Order</th><th>Route</th><th>Status</th><th>Total</th><th></th></tr></thead>
+            <tbody>
+              {orders.map((o) => (
+                <tr key={o._id} className="row-hover">
+                  <td className="mono">{o.orderNumber}</td>
+                  <td>{o.pickupAddress.city} → {o.dropAddress.city}</td>
+                  <td><StatusBadge status={o.status} /></td>
+                  <td className="mono">₹{o.charge.total}</td>
+                  <td><Link to={`/orders/${o._id}`}>View →</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
