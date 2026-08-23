@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { MapPin } from 'lucide-react';
 import api from '../api/client';
 import { useToast } from '../Toast.jsx';
+import MapPicker from '../components/MapPicker.jsx';
 
 const emptyAddr = { line1: '', city: '', pincode: '' };
 const emptyForm = {
@@ -59,6 +61,7 @@ export default function CustomerDashboard() {
   const [error, setError] = useState('');
   const [quoting, setQuoting] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [mapTarget, setMapTarget] = useState(null); // 'pickupAddress' | 'dropAddress' | null
 
   function loadOrders() {
     api.get('/orders').then((r) => setOrders(r.data));
@@ -72,6 +75,11 @@ export default function CustomerDashboard() {
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
     setQuote(null);
+  }
+  function applyMapResult(which, addr) {
+    setForm((f) => ({ ...f, [which]: { line1: addr.line1, city: addr.city, pincode: addr.pincode } }));
+    setQuote(null);
+    toast(addr.pincode ? 'Location applied' : 'Location applied — pincode not detected, check it manually', addr.pincode ? 'success' : undefined);
   }
 
   async function getQuote() {
@@ -93,6 +101,13 @@ export default function CustomerDashboard() {
     }
     if (!/^[1-9][0-9]{5}$/.test(form.dropAddress.pincode)) {
       setError('Drop pincode must be a valid 6-digit pincode');
+      return;
+    }
+    const same = (a, b) => a.line1.trim().toLowerCase() === b.line1.trim().toLowerCase()
+      && a.city.trim().toLowerCase() === b.city.trim().toLowerCase()
+      && a.pincode === b.pincode;
+    if (same(form.pickupAddress, form.dropAddress)) {
+      setError('Pickup and drop address cannot be identical — there is nothing to deliver');
       return;
     }
     setQuoting(true);
@@ -133,14 +148,24 @@ export default function CustomerDashboard() {
           </div>
         </div>
 
-        <h4 style={{ marginTop: 8 }}>Pickup address</h4>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+          <h4 style={{ margin: 0 }}>Pickup address</h4>
+          <button type="button" className="secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12.5 }} onClick={() => setMapTarget('pickupAddress')}>
+            <MapPin size={13} /> Pick on map
+          </button>
+        </div>
         <div className="form-grid">
           <label>Address line<input value={form.pickupAddress.line1} onChange={(e) => updateAddr('pickupAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.pickupAddress.city} onChange={(e) => updateAddr('pickupAddress', 'city', e.target.value)} /></label>
           <label>Pincode<input className="mono" maxLength={6} inputMode="numeric" placeholder="6 digits" value={form.pickupAddress.pincode} onChange={(e) => updateAddr('pickupAddress', 'pincode', e.target.value.replace(/\D/g, ''))} /></label>
         </div>
 
-        <h4 style={{ marginTop: 18 }}>Drop address</h4>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
+          <h4 style={{ margin: 0 }}>Drop address</h4>
+          <button type="button" className="secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12.5 }} onClick={() => setMapTarget('dropAddress')}>
+            <MapPin size={13} /> Pick on map
+          </button>
+        </div>
         <div className="form-grid">
           <label>Address line<input value={form.dropAddress.line1} onChange={(e) => updateAddr('dropAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.dropAddress.city} onChange={(e) => updateAddr('dropAddress', 'city', e.target.value)} /></label>
@@ -221,6 +246,14 @@ export default function CustomerDashboard() {
           </table>
         )}
       </div>
+
+      {mapTarget && (
+        <MapPicker
+          title={mapTarget === 'pickupAddress' ? 'Pickup location' : 'Drop location'}
+          onSelect={(addr) => applyMapResult(mapTarget, addr)}
+          onClose={() => setMapTarget(null)}
+        />
+      )}
     </div>
   );
 }

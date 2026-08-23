@@ -87,6 +87,7 @@ higher rate applies automatically.
 | Rate card: min chargeable weight | > 0 |
 | Reschedule date | Cannot be in the past |
 | Order cancel | Only while status is `Created` (not yet picked up) |
+| Pickup vs drop address | Cannot be identical (same line1+city+pincode) — same pincode with a different address is a normal intra-zone order |
 
 These are Mongoose schema validators plus explicit route-level checks (the
 route checks run *before* the rate engine computes anything, so a bad number
@@ -203,6 +204,37 @@ Cancelled   Failed ────→ Rescheduled ──→ Picked Up (reattempt)
 Enforced server-side in `orders.js` (`VALID_TRANSITIONS`); admin status
 updates are logged as `[ADMIN OVERRIDE]` in the tracking history rather
 than silently bypassing the audit trail.
+
+### Concurrency safety
+
+`Order` uses Mongoose `optimisticConcurrency`: every `save()` checks the
+document's version hasn't moved since it was read. If two requests race to
+modify the same order — an admin double-clicking "Auto-assign", or an admin
+override landing at the same moment an agent updates status — the losing
+write throws a `VersionError`, which the assign/status/cancel/reschedule
+routes catch and turn into a `409` ("this order was just updated by
+someone else, refresh and try again") instead of silently overwriting the
+other write or crashing with a generic 500.
+
+`validateModifiedOnly: true` is set on the same `save()` calls, for the
+reverse reason: those saves only ever touch `status`/`trackingHistory`/
+`assignedAgent`, never `package` or address fields, so only what actually
+changed gets re-validated. Without this, updating an order's status would
+re-check *every* field every time — including on orders that predate a
+validation rule (e.g. a package dimension floor added later), which would
+then be permanently stuck unable to ever change status again over data
+nobody is even touching.
+
+### Map-assisted address entry
+
+Pickup/drop addresses can be set by typing, or via "Pick on map" — a
+Leaflet + OpenStreetMap picker (`components/MapPicker.jsx`) that reverse-
+geocodes a clicked point through Nominatim (OSM's free geocoding API, no
+key required) and auto-fills line1/city/pincode. If Nominatim can't resolve
+a postcode for a point, the field is left blank for manual entry rather
+than guessing. Nominatim's usage policy caps this at light/dev traffic —
+swap in a paid geocoder (Mapbox, Google, Maptiler) before real production
+volume.
 
 ---
 

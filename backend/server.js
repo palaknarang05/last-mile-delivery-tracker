@@ -25,6 +25,9 @@ app.use('/api/orders', orderRoutes);
 // Central error handler (fallback)
 app.use((err, req, res, next) => {
   console.error(err);
+  if (err.name === 'VersionError') {
+    return res.status(409).json({ message: 'This order was just updated by someone else - refresh and try again' });
+  }
   res.status(err.statusCode || 500).json({ message: err.message || 'Server error' });
 });
 

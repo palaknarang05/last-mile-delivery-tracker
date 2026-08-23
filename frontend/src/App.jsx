@@ -1,5 +1,8 @@
-import { Routes, Route, Navigate, Link } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { Command } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
+import Sidebar from './components/Sidebar.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import CustomerDashboard from './pages/CustomerDashboard.jsx';
@@ -22,74 +25,74 @@ function Home() {
   return <Navigate to="/customer" replace />;
 }
 
-function Navbar() {
-  const { user, logout } = useAuth();
+function Topbar() {
+  const { user } = useAuth();
+  if (!user) return null;
   return (
-    <div className="navbar">
-      <Link to="/" className="brand">
-        <span className="brand-mark">R</span>
-        Routeframe
-      </Link>
-      <div className="nav-right">
-        {user ? (
-          <>
-            <span className="nav-user"><b>{user.name}</b> <span className="role-pill">{user.role}</span></span>
-            <button className="secondary" onClick={logout}>Log out</button>
-          </>
-        ) : (
-          <>
-            <Link className="link" to="/login">Log in</Link>
-            <Link className="link" to="/register">Register</Link>
-          </>
-        )}
-      </div>
+    <div className="topbar">
+      <div />
+      {user.role === 'admin' && (
+        <div className="topbar-right">
+          <button className="secondary" style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
+            <Command size={14} /> Quick search <kbd style={{ marginLeft: 4 }}>⌘K</kbd>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function App() {
+  const { user } = useAuth();
   return (
     <>
-      <Navbar />
-      <div className="container">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route
-            path="/customer"
-            element={
-              <Protected roles={['customer']}>
-                <CustomerDashboard />
-              </Protected>
-            }
-          />
-          <Route
-            path="/orders/:id"
-            element={
-              <Protected roles={['customer', 'admin', 'agent']}>
-                <OrderDetail />
-              </Protected>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <Protected roles={['admin']}>
-                <AdminDashboard />
-              </Protected>
-            }
-          />
-          <Route
-            path="/agent"
-            element={
-              <Protected roles={['agent']}>
-                <AgentDashboard />
-              </Protected>
-            }
-          />
-        </Routes>
+      <div className="grid-backdrop" />
+      <div className="app-shell">
+        {user && <Sidebar />}
+        <div className="main-area" style={{ paddingLeft: user ? undefined : 0 }}>
+          {user && <Topbar />}
+          <div className="container">
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route
+                path="/customer"
+                element={
+                  <Protected roles={['customer']}>
+                    <CustomerDashboard />
+                  </Protected>
+                }
+              />
+              <Route
+                path="/orders/:id"
+                element={
+                  <Protected roles={['customer', 'admin', 'agent']}>
+                    <OrderDetail />
+                  </Protected>
+                }
+              />
+              <Route
+                path="/admin"
+                element={
+                  <Protected roles={['admin']}>
+                    <AdminDashboard />
+                  </Protected>
+                }
+              />
+              <Route
+                path="/agent"
+                element={
+                  <Protected roles={['agent']}>
+                    <AgentDashboard />
+                  </Protected>
+                }
+              />
+            </Routes>
+          </div>
+        </div>
       </div>
+      <CommandPalette />
     </>
   );
 }

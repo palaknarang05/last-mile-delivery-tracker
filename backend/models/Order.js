@@ -93,7 +93,13 @@ const orderSchema = new mongoose.Schema(
 
     trackingHistory: { type: [trackingEventSchema], default: [] },
   },
-  { timestamps: true }
+  // optimisticConcurrency: every save() checks the document version hasn't
+  // moved since it was read. If two requests race to modify the same order
+  // (e.g. admin double-clicks assign, or admin + agent update at once), the
+  // second save() throws a VersionError instead of silently overwriting the
+  // first write - routes catch this and return 409 so the client can retry
+  // with fresh data.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 orderSchema.index({ status: 1 });

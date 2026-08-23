@@ -2,20 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
 import { useToast } from '../Toast.jsx';
+import CountUp from '../components/CountUp.jsx';
 
 function StatStrip({ orders }) {
   if (!orders) return null;
-  const active = orders.filter((o) => !['Delivered', 'Failed'].includes(o.status)).length;
+  const active = orders.filter((o) => !['Delivered', 'Failed', 'Cancelled'].includes(o.status)).length;
   const delivered = orders.filter((o) => o.status === 'Delivered').length;
   const failed = orders.filter((o) => o.status === 'Failed').length;
   const revenue = orders.reduce((sum, o) => sum + (o.charge?.total || 0), 0);
   return (
-    <div className="stat-strip">
-      <div className="stat-card"><div className="stat-value">{orders.length}</div><div className="stat-label">Total orders</div></div>
-      <div className="stat-card accent"><div className="stat-value">{active}</div><div className="stat-label">In transit</div></div>
-      <div className="stat-card"><div className="stat-value">{delivered}</div><div className="stat-label">Delivered</div></div>
-      <div className="stat-card"><div className="stat-value" style={{ color: failed ? 'var(--danger)' : undefined }}>{failed}</div><div className="stat-label">Failed</div></div>
-      <div className="stat-card"><div className="stat-value mono">₹{revenue.toFixed(0)}</div><div className="stat-label">Gross value</div></div>
+    <div className="bento-grid">
+      <div className="stat-card"><div className="stat-value"><CountUp value={orders.length} /></div><div className="stat-label">Total orders</div></div>
+      <div className="stat-card cyan"><div className="stat-value"><CountUp value={active} /></div><div className="stat-label">In transit</div></div>
+      <div className="stat-card mint"><div className="stat-value"><CountUp value={delivered} /></div><div className="stat-label">Delivered</div></div>
+      <div className="stat-card rose"><div className="stat-value"><CountUp value={failed} /></div><div className="stat-label">Failed</div></div>
+      <div className="stat-card violet bento-cell wide"><div className="stat-value mono">₹<CountUp value={revenue} decimals={0} /></div><div className="stat-label">Gross value</div></div>
     </div>
   );
 }
@@ -286,7 +287,8 @@ export default function AdminDashboard() {
     <div>
       <div className="card">
         <h4>Control tower</h4>
-        <h2 style={{ marginBottom: 18 }}>Admin dashboard</h2>
+        <h2 style={{ marginBottom: 4 }}>Admin dashboard</h2>
+        <p style={{ marginBottom: 18, fontSize: 12.5 }}>Press <kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> anywhere to jump to a pincode or agent.</p>
         <StatStrip orders={orders} />
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border-soft)' }}>
           {[['orders', 'Orders'], ['zones', 'Zones'], ['rateCards', 'Rate cards'], ['agents', 'Agents']].map(([key, label]) => (
