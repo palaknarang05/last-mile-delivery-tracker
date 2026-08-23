@@ -5,7 +5,14 @@ const mongoose = require('mongoose');
 const zoneSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, unique: true, trim: true }, // e.g. "North Delhi"
-    pincodes: [{ type: String, required: true }], // areas covered by this zone
+    pincodes: [{
+      type: String,
+      required: true,
+      validate: {
+        validator: (v) => /^[1-9][0-9]{5}$/.test(v),
+        message: (props) => `${props.value} is not a valid 6-digit pincode`,
+      },
+    }],
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

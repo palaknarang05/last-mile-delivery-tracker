@@ -22,7 +22,7 @@ JWT role-based auth (customer / agent / admin), Nodemailer for email.
 ### Backend
 ```bash
 cd backend
-cp .env.example .env      
+cp .env.example .env      # fill in MONGO_URI, JWT_SECRET, SMTP_* (optional)
 npm install
 npm run seed               # creates admin user, 2 sample zones, B2B/B2C rate cards
 npm run dev                # starts on http://localhost:5000
@@ -55,7 +55,47 @@ npm run dev                # starts on http://localhost:5173
 
 ---
 
-## 2. Database Schema
+## 2. Serviceable Pincodes (seed data)
+
+Zones/pincodes are fully admin-editable from the UI — this is just the seeded
+starting dataset (run `npm run seed`). Use any pincode below to test order
+creation; anything outside these is correctly rejected with "no zone
+configured for pincode X". The customer order form also shows this list live
+(fetched from `/api/zones`) so testers don't need this doc.
+
+| Zone | Pincodes |
+|---|---|
+| Delhi NCR | 110001, 110002, 110003, 110005, 110006, 110011, 110017, 110019, 110024, 110025, 110037, 110044, 110058, 110062, 110070, 110085, 110092, 122001, 122002, 122018, 201301, 201310 |
+| Mumbai Metro | 400001, 400004, 400008, 400012, 400020, 400028, 400037, 400050, 400058, 400064, 400070, 400076, 400080, 400092, 400097, 400103, 421201 |
+| Bengaluru Urban | 560001, 560002, 560008, 560017, 560025, 560034, 560037, 560043, 560066, 560068, 560076, 560078, 560093, 560100, 560103 |
+| Agra-Mathura Belt | 282001, 282002, 282004, 282005, 282006, 281001, 281004, 281006 |
+| Chennai Metro | 600001, 600004, 600008, 600017, 600020, 600028, 600042, 600096 |
+
+**Try it:** pickup `110001` → drop `110024` = intra-zone (both Delhi NCR).
+Pickup `110001` → drop `400001` = inter-zone (Delhi NCR → Mumbai Metro),
+higher rate applies automatically.
+
+### Input constraints (enforced server-side, not just UI)
+
+| Field | Rule |
+|---|---|
+| Pincode (pickup/drop, zone config) | Exactly 6 digits, first digit 1-9 (`^[1-9][0-9]{5}$`) |
+| Length / breadth / height | 1–200 cm |
+| Actual weight | 0.01–100 kg |
+| Rate card: base charge, COD surcharge | ≥ 0 |
+| Rate card: intra/inter-zone rate per kg | > 0 |
+| Rate card: min chargeable weight | > 0 |
+| Reschedule date | Cannot be in the past |
+| Order cancel | Only while status is `Created` (not yet picked up) |
+
+These are Mongoose schema validators plus explicit route-level checks (the
+route checks run *before* the rate engine computes anything, so a bad number
+can't produce a priced-but-invalid quote) — not just HTML `min`/`max`
+attributes, which a client can bypass by hand-crafting a request.
+
+---
+
+## 3. Database Schema
 
 **User** — `name, email, password (bcrypt-hashed), phone, role (customer|agent|admin), zone (ref Zone, agents only), isAvailable (agents only), currentLocation {lat,lng} (agents only)`
 
@@ -84,7 +124,7 @@ breakdown is snapshotted onto the order at creation time).
 
 ---
 
-## 3. Rate Calculation Logic
+## 4. Rate Calculation Logic
 
 Implemented in `backend/utils/rateEngine.js`, fully admin-configurable —
 nothing is hardcoded except the industry-standard volumetric divisor (5000):
@@ -108,7 +148,7 @@ anything, so the frontend can show the customer the full breakdown and total
 
 ---
 
-## 4. API Documentation
+## 5. API Documentation
 
 Base URL: `http://localhost:5000/api`. All routes except `/auth/register`
 and `/auth/login` require `Authorization: Bearer <token>`.
@@ -147,17 +187,18 @@ and `/auth/login` require `Authorization: Bearer <token>`.
 |---|---|---|---|
 | POST | `/orders/quote` | customer, admin | Charge preview, no persistence |
 | POST | `/orders` | customer, admin | Create order (`customerId` required if admin) |
-| GET | `/orders?status=&zone=&agent=` | any | Role-scoped list (customer sees own, agent sees assigned, admin sees all + filters) |
+| GET | `/orders?status=&zone=&agent=&search=` | any | Role-scoped list (customer sees own, agent sees assigned, admin sees all + filters + order#/customer search) |
 | GET | `/orders/:id` | owner/assigned agent/admin | Full order incl. tracking timeline |
 | POST | `/orders/:id/assign` | admin | `{ mode: 'auto' }` or `{ mode: 'manual', agentId }` |
 | PATCH | `/orders/:id/status` | agent, admin | `{ status, note, failedReason }` — agent moves limited to valid transitions; admin can override |
+| POST | `/orders/:id/cancel` | customer, admin | Only while `Created` (not yet picked up) |
 | POST | `/orders/:id/reschedule` | customer, admin | Only on `Failed` orders — sets new date, re-runs auto-assignment |
 
 ### Status lifecycle
 ```
 Created → Picked Up → In Transit → Out for Delivery → Delivered
-             ↓              ↓              ↓
-           Failed ────→ Rescheduled ──→ Picked Up (reattempt)
+   ↓          ↓              ↓              ↓
+Cancelled   Failed ────→ Rescheduled ──→ Picked Up (reattempt)
 ```
 Enforced server-side in `orders.js` (`VALID_TRANSITIONS`); admin status
 updates are logged as `[ADMIN OVERRIDE]` in the tracking history rather
@@ -165,12 +206,18 @@ than silently bypassing the audit trail.
 
 ---
 
-## 5. Notes on Deliverables
+## 6. Notes on Deliverables
 
 - System design write-up: [`docs/design-writeup.md`](docs/design-writeup.md) (≤800 words)
 - `.env.example` provided for both backend and frontend — copy to `.env` and fill in.
 - No `node_modules`, build artifacts, or `.env` files are committed (see `.gitignore`).
-- Email/SMS: implemented email via Nodemailer (works with any free-tier SMTP).
-  SMS was left out of scope for this submission — the notification hook in
-  `utils/notify.js` is the natural place to add a free-tier SMS provider
-  (e.g. Twilio trial, Fast2SMS) if needed later.
+- Email/SMS: both implemented in `utils/notify.js`. Email via Nodemailer
+  (any free-tier SMTP). SMS via a provider-agnostic HTTP call (works with
+  Fast2SMS free tier, Twilio trial, etc — set `SMS_API_URL`/`SMS_API_KEY`).
+  Both fail silently (logged, not thrown) if left unconfigured, so the app
+  still runs fully without either.
+- Beyond the base spec: order cancellation (customer, pre-pickup only),
+  live-polling order tracking (auto-refreshes while in transit, stops at a
+  terminal state), admin order search + CSV export, and 5 realistic
+  zone/pincode datasets seeded out of the box (60+ pincodes across Delhi
+  NCR, Mumbai, Bengaluru, Agra-Mathura, Chennai) — all admin-editable.

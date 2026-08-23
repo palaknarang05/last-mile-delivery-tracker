@@ -2,9 +2,14 @@ const mongoose = require('mongoose');
 
 const addressSchema = new mongoose.Schema(
   {
-    line1: { type: String, required: true },
-    city: { type: String, required: true },
-    pincode: { type: String, required: true },
+    line1: { type: String, required: true, trim: true },
+    city: { type: String, required: true, trim: true },
+    pincode: {
+      type: String,
+      required: true,
+      trim: true,
+      match: [/^[1-9][0-9]{5}$/, 'Pincode must be a valid 6-digit Indian pincode'],
+    },
     zone: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
   },
   { _id: false }
@@ -23,6 +28,7 @@ const trackingEventSchema = new mongoose.Schema(
         'Delivered',
         'Failed',
         'Rescheduled',
+        'Cancelled',
       ],
       required: true,
     },
@@ -44,12 +50,12 @@ const orderSchema = new mongoose.Schema(
     dropAddress: { type: addressSchema, required: true },
 
     package: {
-      length: { type: Number, required: true }, // cm
-      breadth: { type: Number, required: true }, // cm
-      height: { type: Number, required: true }, // cm
-      actualWeight: { type: Number, required: true }, // kg
-      volumetricWeight: { type: Number, required: true }, // computed: L*B*H/5000
-      chargeableWeight: { type: Number, required: true }, // max(actual, volumetric, minFloor)
+      length: { type: Number, required: true, min: [1, 'Length must be at least 1 cm'], max: [200, 'Length cannot exceed 200 cm'] }, // cm
+      breadth: { type: Number, required: true, min: [1, 'Breadth must be at least 1 cm'], max: [200, 'Breadth cannot exceed 200 cm'] }, // cm
+      height: { type: Number, required: true, min: [1, 'Height must be at least 1 cm'], max: [200, 'Height cannot exceed 200 cm'] }, // cm
+      actualWeight: { type: Number, required: true, min: [0.01, 'Weight must be greater than 0'], max: [100, 'Weight cannot exceed 100 kg'] }, // kg
+      volumetricWeight: { type: Number, required: true, min: 0 }, // computed: L*B*H/5000
+      chargeableWeight: { type: Number, required: true, min: 0 }, // max(actual, volumetric, minFloor)
     },
 
     orderType: { type: String, enum: ['B2B', 'B2C'], required: true },
@@ -74,6 +80,7 @@ const orderSchema = new mongoose.Schema(
         'Delivered',
         'Failed',
         'Rescheduled',
+        'Cancelled',
       ],
       default: 'Created',
     },

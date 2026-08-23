@@ -101,17 +101,17 @@ function RateCardsPanel() {
           <div key={type} style={{ marginBottom: 20, paddingBottom: 18, borderBottom: '1px solid var(--border-soft)' }}>
             <h4 style={{ color: 'var(--accent-text)' }}>{type}</h4>
             <div className="form-grid">
-              <label>Base charge (₹)<input type="number" value={c.baseCharge ?? ''} onChange={(e) => update(type, 'baseCharge', e.target.value)} /></label>
-              <label>Intra-zone rate/kg (₹)<input type="number" value={c.intraZoneRatePerKg ?? ''} onChange={(e) => update(type, 'intraZoneRatePerKg', e.target.value)} /></label>
-              <label>Inter-zone rate/kg (₹)<input type="number" value={c.interZoneRatePerKg ?? ''} onChange={(e) => update(type, 'interZoneRatePerKg', e.target.value)} /></label>
-              <label>Min chargeable weight (kg)<input type="number" value={c.minChargeableWeight ?? ''} onChange={(e) => update(type, 'minChargeableWeight', e.target.value)} /></label>
+              <label>Base charge (₹)<input type="number" min={0} step="0.5" value={c.baseCharge ?? ''} onChange={(e) => update(type, 'baseCharge', e.target.value)} /></label>
+              <label>Intra-zone rate/kg (₹)<input type="number" min={0.01} step="0.5" value={c.intraZoneRatePerKg ?? ''} onChange={(e) => update(type, 'intraZoneRatePerKg', e.target.value)} /></label>
+              <label>Inter-zone rate/kg (₹)<input type="number" min={0.01} step="0.5" value={c.interZoneRatePerKg ?? ''} onChange={(e) => update(type, 'interZoneRatePerKg', e.target.value)} /></label>
+              <label>Min chargeable weight (kg)<input type="number" min={0.01} step="0.1" value={c.minChargeableWeight ?? ''} onChange={(e) => update(type, 'minChargeableWeight', e.target.value)} /></label>
               <label>COD surcharge type
                 <select value={c.codSurchargeType || 'flat'} onChange={(e) => update(type, 'codSurchargeType', e.target.value)}>
                   <option value="flat">Flat (₹)</option>
                   <option value="percent">Percent (%)</option>
                 </select>
               </label>
-              <label>COD surcharge value<input type="number" value={c.codSurchargeValue ?? ''} onChange={(e) => update(type, 'codSurchargeValue', e.target.value)} /></label>
+              <label>COD surcharge value<input type="number" min={0} step="0.5" value={c.codSurchargeValue ?? ''} onChange={(e) => update(type, 'codSurchargeValue', e.target.value)} /></label>
             </div>
             <button className="secondary" style={{ marginTop: 12 }} onClick={() => save(type)}>Save {type} rates</button>
           </div>
@@ -176,10 +176,36 @@ function OrdersPanel({ orders, reload }) {
   const toast = useToast();
   const [agents, setAgents] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [search, setSearch] = useState('');
 
   useEffect(() => { api.get('/users/agents').then((r) => setAgents(r.data)); }, []);
 
-  const filtered = statusFilter ? orders.filter((o) => o.status === statusFilter) : orders;
+  const filtered = orders
+    .filter((o) => (statusFilter ? o.status === statusFilter : true))
+    .filter((o) => (search ? o.orderNumber.toLowerCase().includes(search.toLowerCase()) || o.customer?.name?.toLowerCase().includes(search.toLowerCase()) : true));
+
+  function exportCSV() {
+    const header = ['Order #', 'Customer', 'Route', 'Type', 'Payment', 'Status', 'Agent', 'Total'];
+    const rows = filtered.map((o) => [
+      o.orderNumber,
+      o.customer?.name || '',
+      `${o.pickupAddress.city} -> ${o.dropAddress.city}`,
+      o.orderType,
+      o.paymentType,
+      o.status,
+      o.assignedAgent?.name || '',
+      o.charge.total,
+    ]);
+    const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${filtered.length} orders`, 'success');
+  }
 
   async function autoAssign(orderId) {
     const { data } = await api.post(`/orders/${orderId}/assign`, { mode: 'auto' });
@@ -207,12 +233,16 @@ function OrdersPanel({ orders, reload }) {
           <h4>Operations</h4>
           <h2>All orders</h2>
         </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ width: 180 }}>
-          <option value="">All statuses</option>
-          {['Created', 'Picked Up', 'In Transit', 'Out for Delivery', 'Delivered', 'Failed', 'Rescheduled'].map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input placeholder="Search order # or customer" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 200 }} />
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ width: 160 }}>
+            <option value="">All statuses</option>
+            {['Created', 'Picked Up', 'In Transit', 'Out for Delivery', 'Delivered', 'Failed', 'Rescheduled', 'Cancelled'].map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          <button className="secondary" onClick={exportCSV} disabled={filtered.length === 0}>Export CSV</button>
+        </div>
       </div>
       {filtered.length === 0 ? (
         <div className="empty-state"><div className="icon">📭</div><div className="title">No orders match</div></div>

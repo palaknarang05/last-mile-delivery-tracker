@@ -39,4 +39,34 @@ async function sendStatusEmail({ to, orderNumber, status, note }) {
   }
 }
 
-module.exports = { sendStatusEmail };
+/**
+ * SMS notification via any free-tier HTTP SMS gateway (Fast2SMS, Twilio trial, etc).
+ * Kept provider-agnostic: set SMS_API_URL / SMS_API_KEY / SMS_SENDER_ID in .env.
+ * Uses Node's built-in fetch (Node 18+) so no extra dependency is needed.
+ * Failures are logged, never thrown - a broken SMS provider must not block a status update.
+ */
+async function sendStatusSMS({ to, orderNumber, status }) {
+  if (!to || !process.env.SMS_API_URL || !process.env.SMS_API_KEY) {
+    console.log(`[notify] SMS not configured - skipped SMS to ${to || 'unknown'} (order ${orderNumber}: ${status})`);
+    return;
+  }
+  try {
+    const message = `Order ${orderNumber}: ${status}`;
+    await fetch(process.env.SMS_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.SMS_API_KEY}`,
+      },
+      body: JSON.stringify({
+        to,
+        sender_id: process.env.SMS_SENDER_ID || 'DLVRTR',
+        message,
+      }),
+    });
+  } catch (err) {
+    console.error(`[notify] Failed to send SMS to ${to}:`, err.message);
+  }
+}
+
+module.exports = { sendStatusEmail, sendStatusSMS };

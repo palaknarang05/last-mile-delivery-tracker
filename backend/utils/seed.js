@@ -1,11 +1,50 @@
-// One-time seed: creates an admin user, two zones, and B2B/B2C rate cards.
+// One-time seed: creates an admin user, realistic zone/pincode coverage across
+// several Indian metros, and B2B/B2C rate cards.
 // Run with: npm run seed
+// NOTE: zones/pincodes are fully admin-editable from the UI afterwards —
+// this seed is just a realistic starting dataset, not a hard limit.
 require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const User = require('../models/User');
 const Zone = require('../models/Zone');
 const RateCard = require('../models/RateCard');
+
+const ZONES = [
+  {
+    name: 'Delhi NCR',
+    pincodes: [
+      '110001', '110002', '110003', '110005', '110006', '110011', '110017',
+      '110019', '110024', '110025', '110037', '110044', '110058', '110062',
+      '110070', '110085', '110092', '122001', '122002', '122018', '201301',
+      '201310',
+    ],
+  },
+  {
+    name: 'Mumbai Metro',
+    pincodes: [
+      '400001', '400004', '400008', '400012', '400020', '400028', '400037',
+      '400050', '400058', '400064', '400070', '400076', '400080', '400092',
+      '400097', '400103', '421201',
+    ],
+  },
+  {
+    name: 'Bengaluru Urban',
+    pincodes: [
+      '560001', '560002', '560008', '560017', '560025', '560034', '560037',
+      '560043', '560066', '560068', '560076', '560078', '560093', '560100',
+      '560103',
+    ],
+  },
+  {
+    name: 'Agra-Mathura Belt',
+    pincodes: ['282001', '282002', '282004', '282005', '282006', '281001', '281004', '281006'],
+  },
+  {
+    name: 'Chennai Metro',
+    pincodes: ['600001', '600004', '600008', '600017', '600020', '600028', '600042', '600096'],
+  },
+];
 
 async function seed() {
   await connectDB();
@@ -22,15 +61,14 @@ async function seed() {
     console.log('Created admin:', adminEmail, '/ password: Admin@123');
   }
 
-  let zoneNorth = await Zone.findOne({ name: 'Zone North' });
-  if (!zoneNorth) {
-    zoneNorth = await Zone.create({ name: 'Zone North', pincodes: ['110001', '110002', '282001'] });
+  for (const z of ZONES) {
+    await Zone.findOneAndUpdate(
+      { name: z.name },
+      { name: z.name, pincodes: z.pincodes, isActive: true },
+      { upsert: true, new: true }
+    );
   }
-  let zoneSouth = await Zone.findOne({ name: 'Zone South' });
-  if (!zoneSouth) {
-    zoneSouth = await Zone.create({ name: 'Zone South', pincodes: ['560001', '560002'] });
-  }
-  console.log('Zones ready:', zoneNorth.name, zoneSouth.name);
+  console.log(`Zones ready: ${ZONES.length} zones, ${ZONES.reduce((s, z) => s + z.pincodes.length, 0)} pincodes total`);
 
   await RateCard.findOneAndUpdate(
     { orderType: 'B2C' },

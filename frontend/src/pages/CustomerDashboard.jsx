@@ -23,6 +23,34 @@ function OrdersSkeleton() {
   );
 }
 
+function ZoneCoverage() {
+  const [zones, setZones] = useState(null);
+  const [open, setOpen] = useState(true);
+  useEffect(() => { api.get('/zones').then((r) => setZones(r.data)); }, []);
+  if (!zones) return null;
+  return (
+    <div className="card" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+      <div className="card-header" style={{ marginBottom: open ? 12 : 0, cursor: 'pointer' }} onClick={() => setOpen(!open)}>
+        <div>
+          <h4>Serviceable pincodes</h4>
+          <h3>Pick any pincode below for pickup/drop — anything else will be rejected</h3>
+        </div>
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? 'Hide ▲' : 'Show ▼'}</button>
+      </div>
+      {open && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          {zones.map((z) => (
+            <div key={z._id}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent-text)', marginBottom: 4 }}>{z.name}</div>
+              <div className="mono hint" style={{ lineHeight: 1.7 }}>{z.pincodes.join(', ')}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CustomerDashboard() {
   const toast = useToast();
   const [orders, setOrders] = useState(null);
@@ -48,6 +76,25 @@ export default function CustomerDashboard() {
 
   async function getQuote() {
     setError('');
+    const dims = { Length: form.length, Breadth: form.breadth, Height: form.height };
+    for (const [label, v] of Object.entries(dims)) {
+      if (v === '' || Number(v) < 1 || Number(v) > 200) {
+        setError(`${label} must be between 1 and 200 cm`);
+        return;
+      }
+    }
+    if (form.actualWeight === '' || Number(form.actualWeight) <= 0 || Number(form.actualWeight) > 100) {
+      setError('Weight must be greater than 0 and at most 100 kg');
+      return;
+    }
+    if (!/^[1-9][0-9]{5}$/.test(form.pickupAddress.pincode)) {
+      setError('Pickup pincode must be a valid 6-digit pincode');
+      return;
+    }
+    if (!/^[1-9][0-9]{5}$/.test(form.dropAddress.pincode)) {
+      setError('Drop pincode must be a valid 6-digit pincode');
+      return;
+    }
     setQuoting(true);
     try {
       const { data } = await api.post('/orders/quote', form);
@@ -77,6 +124,7 @@ export default function CustomerDashboard() {
 
   return (
     <div>
+      <ZoneCoverage />
       <div className="card">
         <div className="card-header">
           <div>
@@ -89,22 +137,22 @@ export default function CustomerDashboard() {
         <div className="form-grid">
           <label>Address line<input value={form.pickupAddress.line1} onChange={(e) => updateAddr('pickupAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.pickupAddress.city} onChange={(e) => updateAddr('pickupAddress', 'city', e.target.value)} /></label>
-          <label>Pincode<input className="mono" value={form.pickupAddress.pincode} onChange={(e) => updateAddr('pickupAddress', 'pincode', e.target.value)} /></label>
+          <label>Pincode<input className="mono" maxLength={6} inputMode="numeric" placeholder="6 digits" value={form.pickupAddress.pincode} onChange={(e) => updateAddr('pickupAddress', 'pincode', e.target.value.replace(/\D/g, ''))} /></label>
         </div>
 
         <h4 style={{ marginTop: 18 }}>Drop address</h4>
         <div className="form-grid">
           <label>Address line<input value={form.dropAddress.line1} onChange={(e) => updateAddr('dropAddress', 'line1', e.target.value)} /></label>
           <label>City<input value={form.dropAddress.city} onChange={(e) => updateAddr('dropAddress', 'city', e.target.value)} /></label>
-          <label>Pincode<input className="mono" value={form.dropAddress.pincode} onChange={(e) => updateAddr('dropAddress', 'pincode', e.target.value)} /></label>
+          <label>Pincode<input className="mono" maxLength={6} inputMode="numeric" placeholder="6 digits" value={form.dropAddress.pincode} onChange={(e) => updateAddr('dropAddress', 'pincode', e.target.value.replace(/\D/g, ''))} /></label>
         </div>
 
         <h4 style={{ marginTop: 18 }}>Package</h4>
         <div className="form-grid">
-          <label>Length (cm)<input type="number" value={form.length} onChange={(e) => update('length', e.target.value)} /></label>
-          <label>Breadth (cm)<input type="number" value={form.breadth} onChange={(e) => update('breadth', e.target.value)} /></label>
-          <label>Height (cm)<input type="number" value={form.height} onChange={(e) => update('height', e.target.value)} /></label>
-          <label>Actual weight (kg)<input type="number" value={form.actualWeight} onChange={(e) => update('actualWeight', e.target.value)} /></label>
+          <label>Length (cm)<input type="number" min={1} max={200} step="0.1" value={form.length} onChange={(e) => update('length', e.target.value)} /></label>
+          <label>Breadth (cm)<input type="number" min={1} max={200} step="0.1" value={form.breadth} onChange={(e) => update('breadth', e.target.value)} /></label>
+          <label>Height (cm)<input type="number" min={1} max={200} step="0.1" value={form.height} onChange={(e) => update('height', e.target.value)} /></label>
+          <label>Actual weight (kg)<input type="number" min={0.01} max={100} step="0.01" value={form.actualWeight} onChange={(e) => update('actualWeight', e.target.value)} /></label>
           <label>Order type
             <select value={form.orderType} onChange={(e) => update('orderType', e.target.value)}>
               <option value="B2C">B2C</option>

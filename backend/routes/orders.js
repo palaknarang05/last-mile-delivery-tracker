@@ -3,7 +3,7 @@ const Order = require('../models/Order');
 const { protect, allow } = require('../middleware/auth');
 const { detectZone, calculateCharge } = require('../utils/rateEngine');
 const { findNearestAvailableAgent } = require('../utils/assignAgent');
-const { sendStatusEmail } = require('../utils/notify');
+const { sendStatusEmail, sendStatusSMS } = require('../utils/notify');
 
 const router = express.Router();
 
@@ -14,26 +14,70 @@ function genOrderNumber() {
 }
 
 const VALID_TRANSITIONS = {
-  Created: ['Picked Up', 'Failed'],
+  Created: ['Picked Up', 'Failed', 'Cancelled'],
   'Picked Up': ['In Transit', 'Failed'],
   'In Transit': ['Out for Delivery', 'Failed'],
   'Out for Delivery': ['Delivered', 'Failed'],
   Failed: ['Rescheduled'],
   Rescheduled: ['Picked Up', 'Failed'],
   Delivered: [],
+  Cancelled: [],
 };
 
 async function pushTrackingEvent(order, { status, actor, actorRole, note }) {
   order.status = status;
   order.trackingHistory.push({ status, actor: actor._id, actorRole, note: note || '' });
   await order.save();
-  const customer = await order.populate('customer', 'name email');
+  const populated = await order.populate('customer', 'name email phone');
   await sendStatusEmail({
-    to: customer.customer.email,
+    to: populated.customer.email,
     orderNumber: order.orderNumber,
     status,
     note,
   });
+  await sendStatusSMS({
+    to: populated.customer.phone,
+    orderNumber: order.orderNumber,
+    status,
+  });
+}
+
+const PACKAGE_LIMITS = {
+  dimMin: 1, dimMax: 200, // cm
+  weightMin: 0.01, weightMax: 100, // kg
+};
+
+function validatePackageInput({ length, breadth, height, actualWeight }) {
+  const nums = { length, breadth, height, actualWeight };
+  for (const [key, val] of Object.entries(nums)) {
+    const n = Number(val);
+    if (val === undefined || val === null || val === '' || Number.isNaN(n)) {
+      return `${key} must be a valid number`;
+    }
+  }
+  const dims = { length, breadth, height };
+  for (const [key, val] of Object.entries(dims)) {
+    const n = Number(val);
+    if (n < PACKAGE_LIMITS.dimMin || n > PACKAGE_LIMITS.dimMax) {
+      return `${key} must be between ${PACKAGE_LIMITS.dimMin} and ${PACKAGE_LIMITS.dimMax} cm`;
+    }
+  }
+  const w = Number(actualWeight);
+  if (w < PACKAGE_LIMITS.weightMin || w > PACKAGE_LIMITS.weightMax) {
+    return `actualWeight must be between ${PACKAGE_LIMITS.weightMin} and ${PACKAGE_LIMITS.weightMax} kg`;
+  }
+  return null;
+}
+
+const PINCODE_RE = /^[1-9][0-9]{5}$/;
+function validateAddressInput(addr, label) {
+  if (!addr || !addr.line1 || !addr.city || !addr.pincode) {
+    return `${label} address is incomplete`;
+  }
+  if (!PINCODE_RE.test(String(addr.pincode).trim())) {
+    return `${label} pincode must be a valid 6-digit pincode`;
+  }
+  return null;
 }
 
 // -------- Quote: compute charge WITHOUT creating the order, so the UI can show
@@ -41,18 +85,29 @@ async function pushTrackingEvent(order, { status, actor, actorRole, note }) {
 router.post('/quote', protect, allow('customer', 'admin'), async (req, res) => {
   try {
     const { pickupAddress, dropAddress, length, breadth, height, actualWeight, orderType, paymentType } = req.body;
-    if (!pickupAddress || !dropAddress || !length || !breadth || !height || !actualWeight) {
-      return res.status(400).json({ message: 'Missing required order fields' });
+
+    const addrErr = validateAddressInput(pickupAddress, 'Pickup') || validateAddressInput(dropAddress, 'Drop');
+    if (addrErr) return res.status(400).json({ message: addrErr });
+
+    const pkgErr = validatePackageInput({ length, breadth, height, actualWeight });
+    if (pkgErr) return res.status(400).json({ message: pkgErr });
+
+    if (!['B2B', 'B2C'].includes(orderType)) {
+      return res.status(400).json({ message: 'orderType must be B2B or B2C' });
     }
+    if (!['Prepaid', 'COD'].includes(paymentType)) {
+      return res.status(400).json({ message: 'paymentType must be Prepaid or COD' });
+    }
+
     const pickupZone = await detectZone(pickupAddress.pincode);
     const dropZone = await detectZone(dropAddress.pincode);
     const chargeBreakdown = await calculateCharge({
       pickupZoneId: pickupZone._id,
       dropZoneId: dropZone._id,
-      actualWeight,
-      length,
-      breadth,
-      height,
+      actualWeight: Number(actualWeight),
+      length: Number(length),
+      breadth: Number(breadth),
+      height: Number(height),
       orderType,
       paymentType,
     });
@@ -84,6 +139,12 @@ router.post('/', protect, allow('customer', 'admin'), async (req, res) => {
     if (!pickupAddress || !dropAddress || !length || !breadth || !height || !actualWeight) {
       return res.status(400).json({ message: 'Missing required order fields' });
     }
+    const addrErr = validateAddressInput(pickupAddress, 'Pickup') || validateAddressInput(dropAddress, 'Drop');
+    if (addrErr) return res.status(400).json({ message: addrErr });
+
+    const pkgErr = validatePackageInput({ length, breadth, height, actualWeight });
+    if (pkgErr) return res.status(400).json({ message: pkgErr });
+
     if (!['B2B', 'B2C'].includes(orderType)) {
       return res.status(400).json({ message: 'orderType must be B2B or B2C' });
     }
@@ -97,13 +158,18 @@ router.post('/', protect, allow('customer', 'admin'), async (req, res) => {
     const pickupZone = await detectZone(pickupAddress.pincode);
     const dropZone = await detectZone(dropAddress.pincode);
 
+    const numLength = Number(length);
+    const numBreadth = Number(breadth);
+    const numHeight = Number(height);
+    const numWeight = Number(actualWeight);
+
     const chargeBreakdown = await calculateCharge({
       pickupZoneId: pickupZone._id,
       dropZoneId: dropZone._id,
-      actualWeight,
-      length,
-      breadth,
-      height,
+      actualWeight: numWeight,
+      length: numLength,
+      breadth: numBreadth,
+      height: numHeight,
       orderType,
       paymentType,
     });
@@ -115,10 +181,10 @@ router.post('/', protect, allow('customer', 'admin'), async (req, res) => {
       pickupAddress: { ...pickupAddress, zone: pickupZone._id },
       dropAddress: { ...dropAddress, zone: dropZone._id },
       package: {
-        length,
-        breadth,
-        height,
-        actualWeight,
+        length: numLength,
+        breadth: numBreadth,
+        height: numHeight,
+        actualWeight: numWeight,
         volumetricWeight: chargeBreakdown.volumetricWeight,
         chargeableWeight: chargeBreakdown.chargeableWeight,
       },
@@ -156,12 +222,15 @@ router.get('/', protect, async (req, res) => {
   if (req.user.role === 'customer') filter.customer = req.user._id;
   if (req.user.role === 'agent') filter.assignedAgent = req.user._id;
 
-  // Admin can filter by status / zone / agent
+  // Admin can filter by status / zone / agent / free-text search
   if (req.user.role === 'admin') {
     if (req.query.status) filter.status = req.query.status;
     if (req.query.agent) filter.assignedAgent = req.query.agent;
     if (req.query.zone) {
       filter.$or = [{ 'pickupAddress.zone': req.query.zone }, { 'dropAddress.zone': req.query.zone }];
+    }
+    if (req.query.search) {
+      filter.orderNumber = { $regex: req.query.search.trim(), $options: 'i' };
     }
   }
 
@@ -261,11 +330,45 @@ router.patch('/:id/status', protect, allow('agent', 'admin'), async (req, res) =
   }
 });
 
+// -------- Customer cancels an order (only while still Created, i.e. not yet picked up) --------
+router.post('/:id/cancel', protect, allow('customer', 'admin'), async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (req.user.role === 'customer' && !order.customer.equals(req.user._id)) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    if (order.status !== 'Created') {
+      return res.status(400).json({ message: 'Only an order that has not been picked up yet can be cancelled' });
+    }
+
+    await pushTrackingEvent(order, {
+      status: 'Cancelled',
+      actor: req.user,
+      actorRole: req.user.role,
+      note: req.body?.reason || 'Cancelled by customer',
+    });
+
+    res.json(order);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // -------- Customer reschedules a failed delivery --------
 router.post('/:id/reschedule', protect, allow('customer', 'admin'), async (req, res) => {
   try {
     const { rescheduledDate } = req.body;
     if (!rescheduledDate) return res.status(400).json({ message: 'rescheduledDate is required' });
+    const parsedDate = new Date(rescheduledDate);
+    if (Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ message: 'rescheduledDate is not a valid date' });
+    }
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    if (parsedDate < startOfToday) {
+      return res.status(400).json({ message: 'rescheduledDate cannot be in the past' });
+    }
 
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ message: 'Order not found' });
@@ -276,7 +379,7 @@ router.post('/:id/reschedule', protect, allow('customer', 'admin'), async (req, 
       return res.status(403).json({ message: 'Forbidden' });
     }
 
-    order.rescheduledDate = new Date(rescheduledDate);
+    order.rescheduledDate = parsedDate;
 
     // Re-run auto-assignment for the reattempt; agent may need to be reassigned.
     const agent = await findNearestAvailableAgent({ pickupZoneId: order.pickupAddress.zone });

@@ -1,23 +1,43 @@
-import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../AuthContext.jsx';
 import { useToast } from '../Toast.jsx';
 import RouteStepper from '../components/RouteStepper.jsx';
 
+const LIVE_STATUSES = ['Created', 'Picked Up', 'In Transit', 'Out for Delivery'];
+
 export default function OrderDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
+  const nav = useNavigate();
   const [order, setOrder] = useState(null);
   const [error, setError] = useState('');
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [busy, setBusy] = useState(false);
+  const pollRef = useRef(null);
 
-  function load() {
-    api.get(`/orders/${id}`).then((r) => setOrder(r.data)).catch((e) => setError(e.response?.data?.message || 'Failed to load'));
+  function load(silent) {
+    api.get(`/orders/${id}`)
+      .then((r) => setOrder(r.data))
+      .catch((e) => { if (!silent) setError(e.response?.data?.message || 'Failed to load'); });
   }
-  useEffect(load, [id]);
+
+  useEffect(() => {
+    load(false);
+    return () => clearInterval(pollRef.current);
+  }, [id]);
+
+  // Live tracking: poll while the order is still moving. Stops automatically
+  // once it reaches a terminal state, so it doesn't run forever in the background.
+  useEffect(() => {
+    clearInterval(pollRef.current);
+    if (order && LIVE_STATUSES.includes(order.status)) {
+      pollRef.current = setInterval(() => load(true), 6000);
+    }
+    return () => clearInterval(pollRef.current);
+  }, [order?.status]);
 
   async function reschedule() {
     if (!rescheduleDate) return;
@@ -25,9 +45,23 @@ export default function OrderDetail() {
     try {
       await api.post(`/orders/${id}/reschedule`, { rescheduledDate: rescheduleDate });
       toast('Delivery rescheduled', 'success');
-      load();
+      load(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Reschedule failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelOrder() {
+    if (!window.confirm('Cancel this order? This cannot be undone.')) return;
+    setBusy(true);
+    try {
+      await api.post(`/orders/${id}/cancel`, {});
+      toast('Order cancelled', 'success');
+      load(false);
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not cancel', 'error');
     } finally {
       setBusy(false);
     }
@@ -41,6 +75,8 @@ export default function OrderDetail() {
     </div>
   );
 
+  const isLive = LIVE_STATUSES.includes(order.status);
+
   return (
     <div>
       <div className="card">
@@ -49,7 +85,10 @@ export default function OrderDetail() {
             <h4>Order detail</h4>
             <h2 className="mono">{order.orderNumber}</h2>
           </div>
-          <span className={`badge ${order.status.replace(/\s/g, '')}`}>{order.status}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {isLive && <span className="hint" style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--success)', display: 'inline-block' }} />Live</span>}
+            <span className={`badge ${order.status.replace(/\s/g, '')}`}>{order.status}</span>
+          </div>
         </div>
 
         <RouteStepper status={order.status} />
@@ -91,9 +130,16 @@ export default function OrderDetail() {
         {order.status === 'Failed' && user.role === 'customer' && (
           <div style={{ marginTop: 16, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
             <label style={{ flex: 1, maxWidth: 200 }}>Reschedule to
-              <input type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} />
+              <input type="date" min={new Date().toISOString().slice(0, 10)} value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} />
             </label>
             <button onClick={reschedule} disabled={busy || !rescheduleDate}>{busy ? 'Rescheduling…' : 'Reschedule delivery'}</button>
+          </div>
+        )}
+
+        {order.status === 'Created' && (user.role === 'customer' || user.role === 'admin') && (
+          <div style={{ marginTop: 16 }}>
+            <button className="secondary" onClick={cancelOrder} disabled={busy}>Cancel order</button>
+            <span className="hint" style={{ marginLeft: 10 }}>Free to cancel — not yet picked up.</span>
           </div>
         )}
       </div>
