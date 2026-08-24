@@ -1,8 +1,3 @@
-// One-time seed: creates an admin user, realistic zone/pincode coverage across
-// several Indian metros, and B2B/B2C rate cards.
-// Run with: npm run seed
-// NOTE: zones/pincodes are fully admin-editable from the UI afterwards —
-// this seed is just a realistic starting dataset, not a hard limit.
 require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
@@ -49,6 +44,7 @@ const ZONES = [
 async function seed() {
   await connectDB();
 
+  // 1. Seed Admin
   const adminEmail = 'admin@deliverytracker.com';
   let admin = await User.findOne({ email: adminEmail });
   if (!admin) {
@@ -61,6 +57,21 @@ async function seed() {
     console.log('Created admin:', adminEmail, '/ password: Admin@123');
   }
 
+  // 2. Seed Agent (Added so you can assign orders!)
+  const agentEmail = 'agent@deliverytracker.com';
+  let agent = await User.findOne({ email: agentEmail });
+  if (!agent) {
+    agent = await User.create({
+      name: 'Test Agent',
+      email: agentEmail,
+      password: 'Agent@123',
+      role: 'agent',
+      status: 'available' 
+    });
+    console.log('Created agent:', agentEmail, '/ password: Agent@123');
+  }
+
+  // 3. Seed Zones
   for (const z of ZONES) {
     await Zone.findOneAndUpdate(
       { name: z.name },
@@ -70,6 +81,7 @@ async function seed() {
   }
   console.log(`Zones ready: ${ZONES.length} zones, ${ZONES.reduce((s, z) => s + z.pincodes.length, 0)} pincodes total`);
 
+  // 4. Seed Rate Cards
   await RateCard.findOneAndUpdate(
     { orderType: 'B2C' },
     {

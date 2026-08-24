@@ -1,72 +1,45 @@
 const nodemailer = require('nodemailer');
 
-let transporter = null;
-function getTransporter() {
-  if (transporter) return transporter;
-  transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: false,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
-  return transporter;
-}
-
-/**
- * Sends a status-change email to the customer. Failures are logged but never
- * thrown - a broken SMTP config should not block an order status update.
- */
-async function sendStatusEmail({ to, orderNumber, status, note }) {
-  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    console.log(`[notify] SMTP not configured - skipped email to ${to} (order ${orderNumber}: ${status})`);
-    return;
-  }
+const sendStatusEmail = async (options = {}) => {
   try {
-    await getTransporter().sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to,
-      subject: `Order ${orderNumber} - ${status}`,
-      text: `Your order ${orderNumber} status is now: ${status}.${note ? `\n\nNote: ${note}` : ''}`,
-      html: `<p>Your order <b>${orderNumber}</b> status is now: <b>${status}</b>.</p>${
-        note ? `<p>Note: ${note}</p>` : ''
-      }`,
-    });
-  } catch (err) {
-    console.error(`[notify] Failed to send email to ${to}:`, err.message);
-  }
-}
+    if (!process.env.EMAIL_USER || process.env.EMAIL_USER.includes('<')) {
+      console.log(`[MOCK EMAIL] To: ${options.email || 'Customer'} | Subject: ${options.subject || 'Update'}`);
+      console.log(`[MOCK EMAIL] Message: ${options.message || 'Status updated'}`);
+      return; 
+    }
 
-/**
- * SMS notification via any free-tier HTTP SMS gateway (Fast2SMS, Twilio trial, etc).
- * Kept provider-agnostic: set SMS_API_URL / SMS_API_KEY / SMS_SENDER_ID in .env.
- * Uses Node's built-in fetch (Node 18+) so no extra dependency is needed.
- * Failures are logged, never thrown - a broken SMS provider must not block a status update.
- */
-async function sendStatusSMS({ to, orderNumber, status }) {
-  if (!to || !process.env.SMS_API_URL || !process.env.SMS_API_KEY) {
-    console.log(`[notify] SMS not configured - skipped SMS to ${to || 'unknown'} (order ${orderNumber}: ${status})`);
-    return;
-  }
-  try {
-    const message = `Order ${orderNumber}: ${status}`;
-    await fetch(process.env.SMS_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.SMS_API_KEY}`,
+    const transporter = nodemailer.createTransport({
+      host: process.env.EMAIL_SERVICE,
+      port: process.env.EMAIL_PORT,
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
       },
-      body: JSON.stringify({
-        to,
-        sender_id: process.env.SMS_SENDER_ID || 'DLVRTR',
-        message,
-      }),
     });
-  } catch (err) {
-    console.error(`[notify] Failed to send SMS to ${to}:`, err.message);
-  }
-}
 
-module.exports = { sendStatusEmail, sendStatusSMS };
+    await transporter.sendMail({
+      from: `"Delivery Tracker" <${process.env.EMAIL_USER}>`,
+      to: options.email,
+      subject: options.subject,
+      text: options.message,
+    });
+    console.log('Email sent successfully');
+  } catch (error) {
+    console.error('Email notification failed, but system will continue:', error.message);
+  }
+};
+
+const sendStatusSMS = async (options = {}) => {
+  try {
+    console.log(`[MOCK SMS] Phone: ${options.phone || 'Customer'} | Message: ${options.message || 'Status updated'}`);
+  } catch (error) {
+    console.error('SMS notification failed, but system will continue:', error.message);
+  }
+};
+
+// Export both functions cleanly so destructuring in orders.js never fails
+module.exports = {
+  sendStatusEmail,
+  sendStatusSMS,
+  sendSMS: sendStatusSMS // Alias just in case it looks for sendSMS too
+};

@@ -12,6 +12,15 @@ JWT role-based auth (customer / agent / admin), Nodemailer for email.
 
 ## 1. Setup Guide
 
+## Testing Credentials (Evaluator Notice)
+
+To quickly test the role-based dashboards and status updates on the live deployment, please use these seeded accounts:
+
+* **System Admin:** `admin@deliverytracker.com` / `Admin@123`
+* **Delivery Agent:** `agent@deliverytracker.com` / `Agent@123`
+
+*(Note: The mock email notification for "Delivered" orders will print directly to the backend server logs to prevent application crashes).*
+
 ### Prerequisites
 - Node.js 18+
 - A MongoDB connection string (MongoDB Atlas free tier works fine)
@@ -29,6 +38,7 @@ npm run dev                # starts on http://localhost:5000
 ```
 Seed creates:
 - Admin login: `admin@deliverytracker.com` / `Admin@123`
+- Agent login: `agent@deliverytracker.com` / `Agent@123`
 - Zone North (pincodes 110001, 110002, 282001) and Zone South (560001, 560002)
 - Sample B2B and B2C rate cards (edit these from the admin UI as needed)
 
